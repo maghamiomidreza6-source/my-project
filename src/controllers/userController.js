@@ -15,7 +15,7 @@ exports.getUsers = (req, res, next) => {
 
 exports.getUserById = (req, res, next) => {
   try {
-    const user = userService.getUser(req.params.id);
+    const user = userService.getUser(req.params.id, req.authUser);
     return res.status(200).json({
       success: true,
       data: user
@@ -27,7 +27,7 @@ exports.getUserById = (req, res, next) => {
 
 exports.createUser = (req, res, next) => {
   try {
-    const newUser = userService.registerUser(req.body);
+    const newUser = userService.registerUser(req.body, req.authUser, req.ip || 'unknown');
     return res.status(201).json({
       success: true,
       message: 'User created successfully',
@@ -40,7 +40,7 @@ exports.createUser = (req, res, next) => {
 
 exports.updateUser = (req, res, next) => {
   try {
-    const updated = userService.modifyUser(req.params.id, req.body);
+    const updated = userService.modifyUser(req.params.id, req.body, req.authUser);
     return res.status(200).json({
       success: true,
       message: 'User updated successfully',
@@ -51,9 +51,22 @@ exports.updateUser = (req, res, next) => {
   }
 };
 
+exports.updateUserPermissions = (req, res, next) => {
+  try {
+    const updated = userService.updatePermissions(req.params.id, req.body.role, req.authUser, req.ip || 'unknown');
+    return res.status(200).json({
+      success: true,
+      message: `User role updated to '${updated.role}'`,
+      data: updated
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 exports.deleteUser = (req, res, next) => {
   try {
-    userService.deleteUser(req.params.id);
+    userService.deleteUser(req.params.id, req.authUser, req.ip || 'unknown');
     return res.status(204).send();
   } catch (err) {
     next(err);

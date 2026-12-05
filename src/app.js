@@ -1,11 +1,19 @@
 const express = require('express');
+const { securityHeadersGuard, payloadSanitizer } = require('./middlewares/inputGuard');
+const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const taskRoutes = require('./routes/taskRoutes');
+const securityRoutes = require('./routes/securityRoutes');
 
 const app = express();
 
-// Request parsing & middlewares
-app.use(express.json());
+// Suppress framework signature header
+app.disable('x-powered-by');
+
+// Security guards & JSON parser
+app.use(securityHeadersGuard);
+app.use(express.json({ limit: '64kb' }));
+app.use(payloadSanitizer);
 
 // Request tracer & access logger
 app.use((req, res, next) => {
@@ -17,7 +25,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Health & Liveness Probe
+// Public Health & Liveness Probe
 app.get('/api/v1/health', (req, res) => {
   return res.status(200).json({
     status: 'HEALTHY',
@@ -29,8 +37,10 @@ app.get('/api/v1/health', (req, res) => {
 });
 
 // Mount modular sub-routers
+app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/tasks', taskRoutes);
+app.use('/api/v1/security', securityRoutes);
 
 // Catch-all 404 handler
 app.use((req, res) => {
@@ -40,12 +50,22 @@ app.use((req, res) => {
   });
 });
 
-// Centralized error handling middleware
+// Centralized sanitized error handler
 app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid JSON payload'
+    });
+  }
   const statusCode = err.status || 500;
+  const message = statusCode >= 500 ? 'Internal Server Error' : err.message;
+  if (statusCode >= 500) {
+    console.error('[ERROR]', err);
+  }
   return res.status(statusCode).json({
     success: false,
-    error: err.message || 'Internal Server Error'
+    error: message
   });
 });
 
