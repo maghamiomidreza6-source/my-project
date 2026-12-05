@@ -1,3 +1,5 @@
+const crypto = require('node:crypto');
+
 const MAX_EVENTS = 400;
 
 class SecurityEventTracker {
@@ -7,7 +9,7 @@ class SecurityEventTracker {
 
   log({ eventType, actorId = 'anonymous', actorRole = 'none', resource = '-', status = 'INFO', sourceIp = 'unknown' }) {
     const record = {
-      eventId: `evt-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      eventId: `evt-${crypto.randomUUID()}`,
       occurredAt: new Date().toISOString(),
       eventType,
       actorId,

@@ -141,7 +141,7 @@ class MemoryRepository {
   }
 
   insertUser(userData) {
-    const id = `usr-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const id = `usr-${crypto.randomUUID()}`;
     const user = {
       id,
       username: userData.username,
@@ -202,7 +202,7 @@ class MemoryRepository {
   }
 
   insertTask(taskData) {
-    const id = `TSK-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const id = `TSK-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const task = {
       id,
