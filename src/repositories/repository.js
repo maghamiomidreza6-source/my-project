@@ -1,5 +1,16 @@
+const crypto = require('node:crypto');
+const { createHash } = require('../security/passwordHasher');
+
+const VALID_ROLES = ['member', 'manager', 'admin'];
+
+function stripSecrets(user) {
+  if (!user) return null;
+  const { passwordHash, ...safeUser } = user;
+  return { ...safeUser };
+}
+
 /**
- * In-memory repository with indexing and referential constraints.
+ * In-memory repository with indexing, immutable projections, and referential constraints.
  */
 class MemoryRepository {
   constructor() {
@@ -9,24 +20,42 @@ class MemoryRepository {
   }
 
   seed() {
+    const fallbackSecret = process.env.SEED_DEFAULT_SECRET || crypto.randomBytes(24).toString('hex');
+    const now = new Date().toISOString();
+
     const initialUsers = [
       {
         id: 'usr-201',
-        username: 'omid_lead',
+        username: 'omid_admin',
         fullName: 'Omid Reza Maghami',
         email: 'omid@company.internal',
         department: 'Core Infrastructure',
-        role: 'lead',
-        createdAt: new Date().toISOString()
+        jobTitle: 'Platform Admin',
+        role: 'admin',
+        passwordHash: createHash(fallbackSecret),
+        createdAt: now
       },
       {
         id: 'usr-202',
+        username: 'ali_mgr',
+        fullName: 'Ali Karimi',
+        email: 'ali.mgr@company.internal',
+        department: 'Product Engineering',
+        jobTitle: 'Engineering Manager',
+        role: 'manager',
+        passwordHash: createHash(fallbackSecret),
+        createdAt: now
+      },
+      {
+        id: 'usr-203',
         username: 'sara_qa',
         fullName: 'Sara Mohammadi',
         email: 'sara@company.internal',
         department: 'Quality Assurance',
-        role: 'qa',
-        createdAt: new Date().toISOString()
+        jobTitle: 'QA Engineer',
+        role: 'member',
+        passwordHash: createHash(fallbackSecret),
+        createdAt: now
       }
     ];
     initialUsers.forEach(u => this.users.set(u.id, u));
@@ -42,8 +71,8 @@ class MemoryRepository {
         assigneeId: 'usr-201',
         estimatedHours: 6,
         tags: ['docker', 'infrastructure'],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        createdAt: now,
+        updatedAt: now
       },
       {
         id: 'TSK-102',
@@ -52,11 +81,11 @@ class MemoryRepository {
         type: 'DOCS',
         status: 'IN_PROGRESS',
         priority: 'MEDIUM',
-        assigneeId: 'usr-201',
+        assigneeId: 'usr-202',
         estimatedHours: 4,
         tags: ['api', 'docs'],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        createdAt: now,
+        updatedAt: now
       },
       {
         id: 'TSK-103',
@@ -65,11 +94,11 @@ class MemoryRepository {
         type: 'TASK',
         status: 'TODO',
         priority: 'CRITICAL',
-        assigneeId: 'usr-202',
+        assigneeId: 'usr-203',
         estimatedHours: 8,
         tags: ['testing', 'qa'],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        createdAt: now,
+        updatedAt: now
       }
     ];
     initialTasks.forEach(t => this.tasks.set(t.id, t));
@@ -77,23 +106,36 @@ class MemoryRepository {
 
   // Users
   getAllUsers() {
-    return Array.from(this.users.values());
+    return Array.from(this.users.values()).map(stripSecrets);
   }
 
   getUserById(id) {
-    return this.users.get(id) || null;
+    return stripSecrets(this.users.get(id) || null);
   }
 
   getUserByUsername(username) {
     for (const u of this.users.values()) {
-      if (u.username.toLowerCase() === username.toLowerCase()) return u;
+      if (u.username.toLowerCase() === username.toLowerCase()) return stripSecrets(u);
     }
     return null;
   }
 
   getUserByEmail(email) {
     for (const u of this.users.values()) {
-      if (u.email.toLowerCase() === email.toLowerCase()) return u;
+      if (u.email.toLowerCase() === email.toLowerCase()) return stripSecrets(u);
+    }
+    return null;
+  }
+
+  /**
+   * Internal lookup preserving passwordHash exclusively for sign-in verification.
+   */
+  getAuthUserByIdentifier(identifier) {
+    const normalized = identifier.trim().toLowerCase();
+    for (const u of this.users.values()) {
+      if (u.email.toLowerCase() === normalized || u.username.toLowerCase() === normalized) {
+        return { ...u };
+      }
     }
     return null;
   }
@@ -105,12 +147,14 @@ class MemoryRepository {
       username: userData.username,
       fullName: userData.fullName,
       email: userData.email,
-      department: userData.department,
-      role: userData.role || 'engineer',
+      department: userData.department || 'General Engineering',
+      jobTitle: userData.jobTitle || 'Software Engineer',
+      role: VALID_ROLES.includes(userData.role) ? userData.role : 'member',
+      passwordHash: userData.passwordHash || createHash(crypto.randomBytes(24).toString('hex')),
       createdAt: new Date().toISOString()
     };
     this.users.set(id, user);
-    return user;
+    return stripSecrets(user);
   }
 
   updateUser(id, updates) {
@@ -120,20 +164,23 @@ class MemoryRepository {
       ...user,
       fullName: updates.fullName !== undefined ? updates.fullName : user.fullName,
       department: updates.department !== undefined ? updates.department : user.department,
+      jobTitle: updates.jobTitle !== undefined ? updates.jobTitle : user.jobTitle,
       role: updates.role !== undefined ? updates.role : user.role
     };
     this.users.set(id, updated);
-    return updated;
+    return stripSecrets(updated);
   }
 
   removeUser(id) {
     if (!this.users.has(id)) return false;
     this.users.delete(id);
-    // Disassociate assignee on tasks
-    for (const task of this.tasks.values()) {
+    for (const [taskId, task] of this.tasks.entries()) {
       if (task.assigneeId === id) {
-        task.assigneeId = null;
-        task.updatedAt = new Date().toISOString();
+        this.tasks.set(taskId, {
+          ...task,
+          assigneeId: null,
+          updatedAt: new Date().toISOString()
+        });
       }
     }
     return true;
@@ -146,15 +193,17 @@ class MemoryRepository {
     if (query.status) list = list.filter(t => t.status === query.status);
     if (query.priority) list = list.filter(t => t.priority === query.priority);
     if (query.assigneeId) list = list.filter(t => t.assigneeId === query.assigneeId);
-    return list;
+    return list.map(t => ({ ...t }));
   }
 
   getTaskById(id) {
-    return this.tasks.get(id) || null;
+    const task = this.tasks.get(id);
+    return task ? { ...task } : null;
   }
 
   insertTask(taskData) {
-    const id = `TSK-${Date.now()}`;
+    const id = `TSK-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const now = new Date().toISOString();
     const task = {
       id,
       title: taskData.title,
@@ -164,12 +213,12 @@ class MemoryRepository {
       priority: taskData.priority || 'MEDIUM',
       assigneeId: taskData.assigneeId || null,
       estimatedHours: taskData.estimatedHours || 0,
-      tags: Array.isArray(taskData.tags) ? taskData.tags : [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      tags: Array.isArray(taskData.tags) ? [...taskData.tags] : [],
+      createdAt: now,
+      updatedAt: now
     };
     this.tasks.set(id, task);
-    return task;
+    return { ...task };
   }
 
   updateTask(id, updates) {
@@ -188,11 +237,17 @@ class MemoryRepository {
       updatedAt: new Date().toISOString()
     };
     this.tasks.set(id, updated);
-    return updated;
+    return { ...updated };
   }
 
   removeTask(id) {
     return this.tasks.delete(id);
+  }
+
+  reset() {
+    this.users.clear();
+    this.tasks.clear();
+    this.seed();
   }
 }
 

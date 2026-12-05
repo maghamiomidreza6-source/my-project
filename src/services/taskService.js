@@ -1,4 +1,9 @@
 const repo = require('../repositories/repository');
+const eventTracker = require('../security/eventTracker');
+
+const VALID_TYPES = ['BUG', 'FEATURE', 'TASK', 'DOCS'];
+const VALID_STATUSES = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
+const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
 class TaskService {
   listTasks(filters) {
@@ -24,23 +29,20 @@ class TaskService {
       throw err;
     }
 
-    const validTypes = ['BUG', 'FEATURE', 'TASK', 'DOCS'];
-    if (type && !validTypes.includes(type)) {
-      const err = new Error(`Field "type" must be one of: ${validTypes.join(', ')}`);
+    if (type && !VALID_TYPES.includes(type)) {
+      const err = new Error(`Field "type" must be one of: ${VALID_TYPES.join(', ')}`);
       err.status = 400;
       throw err;
     }
 
-    const validStatuses = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
-    if (status && !validStatuses.includes(status)) {
-      const err = new Error(`Field "status" must be one of: ${validStatuses.join(', ')}`);
+    if (status && !VALID_STATUSES.includes(status)) {
+      const err = new Error(`Field "status" must be one of: ${VALID_STATUSES.join(', ')}`);
       err.status = 400;
       throw err;
     }
 
-    const validPriorities = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
-    if (priority && !validPriorities.includes(priority)) {
-      const err = new Error(`Field "priority" must be one of: ${validPriorities.join(', ')}`);
+    if (priority && !VALID_PRIORITIES.includes(priority)) {
+      const err = new Error(`Field "priority" must be one of: ${VALID_PRIORITIES.join(', ')}`);
       err.status = 400;
       throw err;
     }
@@ -67,7 +69,25 @@ class TaskService {
   }
 
   updateTask(id, payload) {
-    this.getTask(id); // Throws 404 if missing
+    this.getTask(id);
+
+    if (payload.type && !VALID_TYPES.includes(payload.type)) {
+      const err = new Error(`Field "type" must be one of: ${VALID_TYPES.join(', ')}`);
+      err.status = 400;
+      throw err;
+    }
+
+    if (payload.status && !VALID_STATUSES.includes(payload.status)) {
+      const err = new Error(`Field "status" must be one of: ${VALID_STATUSES.join(', ')}`);
+      err.status = 400;
+      throw err;
+    }
+
+    if (payload.priority && !VALID_PRIORITIES.includes(payload.priority)) {
+      const err = new Error(`Field "priority" must be one of: ${VALID_PRIORITIES.join(', ')}`);
+      err.status = 400;
+      throw err;
+    }
 
     if (payload.assigneeId) {
       const user = repo.getUserById(payload.assigneeId);
@@ -81,12 +101,26 @@ class TaskService {
     return repo.updateTask(id, payload);
   }
 
-  updateStatus(id, newStatus) {
-    this.getTask(id); // Throws 404 if missing
+  updateStatus(id, newStatus, actor = null, sourceIp = 'unknown') {
+    const task = this.getTask(id);
 
-    const validStatuses = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
-    if (!newStatus || !validStatuses.includes(newStatus)) {
-      const err = new Error(`Invalid status '${newStatus}'. Must be one of: ${validStatuses.join(', ')}`);
+    // Ownership enforcement for Member tier
+    if (actor && actor.role === 'member' && task.assigneeId !== actor.id) {
+      eventTracker.log({
+        eventType: 'ACCESS_DENIED',
+        actorId: actor.id,
+        actorRole: actor.role,
+        resource: `task-status:${id}`,
+        status: 'DENIED',
+        sourceIp
+      });
+      const err = new Error('Members can only update status for tasks assigned directly to them');
+      err.status = 403;
+      throw err;
+    }
+
+    if (!newStatus || !VALID_STATUSES.includes(newStatus)) {
+      const err = new Error(`Invalid status '${newStatus}'. Must be one of: ${VALID_STATUSES.join(', ')}`);
       err.status = 400;
       throw err;
     }
@@ -94,9 +128,22 @@ class TaskService {
     return repo.updateTask(id, { status: newStatus });
   }
 
-  deleteTask(id) {
-    this.getTask(id); // Throws 404 if missing
-    return repo.removeTask(id);
+  deleteTask(id, actor = null, sourceIp = 'unknown') {
+    this.getTask(id);
+    const removed = repo.removeTask(id);
+
+    if (actor) {
+      eventTracker.log({
+        eventType: 'TASK_REMOVED',
+        actorId: actor.id,
+        actorRole: actor.role,
+        resource: id,
+        status: 'SUCCESS',
+        sourceIp
+      });
+    }
+
+    return removed;
   }
 }
 

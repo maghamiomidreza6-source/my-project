@@ -55,7 +55,7 @@ exports.updateTask = (req, res, next) => {
 exports.updateTaskStatus = (req, res, next) => {
   try {
     const { status } = req.body;
-    const updated = taskService.updateStatus(req.params.id, status);
+    const updated = taskService.updateStatus(req.params.id, status, req.authUser, req.ip || 'unknown');
     return res.status(200).json({
       success: true,
       message: `Task status transitioned to '${status}'`,
@@ -68,7 +68,7 @@ exports.updateTaskStatus = (req, res, next) => {
 
 exports.deleteTask = (req, res, next) => {
   try {
-    taskService.deleteTask(req.params.id);
+    taskService.deleteTask(req.params.id, req.authUser, req.ip || 'unknown');
     return res.status(204).send();
   } catch (err) {
     next(err);
