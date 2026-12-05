@@ -2,9 +2,11 @@ node_modules
 npm-debug.log
 .git
 .gitignore
+.gitlab-ci.yml
+docs
 tests
 coverage
 *.md
-.env
+.env*
 Dockerfile
 docker-compose.yml
