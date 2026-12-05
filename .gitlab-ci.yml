@@ -1,0 +1,63 @@
+stages:
+  - prepare
+  - test
+  - security_audit
+  - docker_package
+  - container_verify
+
+variables:
+  IMAGE_TAG: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+  CONTAINER_PORT: "8080"
+
+cache:
+  paths:
+    - node_modules/
+
+install_dependencies:
+  stage: prepare
+  image: node:20-alpine
+  script:
+    - npm ci
+
+run_automated_tests:
+  stage: test
+  image: node:20-alpine
+  allow_failure: false
+  script:
+    - npm run test:coverage
+  needs:
+    - install_dependencies
+
+dependency_vulnerability_scan:
+  stage: security_audit
+  image: node:20-alpine
+  script:
+    - npm audit --audit-level=high
+  needs:
+    - install_dependencies
+
+build_docker_image:
+  stage: docker_package
+  image: docker:24-cli
+  services:
+    - docker:24-dind
+  script:
+    - docker build -t issue-tracker-backend:$CI_COMMIT_SHORT_SHA -t issue-tracker-backend:latest .
+  needs:
+    - run_automated_tests
+    - dependency_vulnerability_scan
+
+smoke_test_container:
+  stage: container_verify
+  image: docker:24-cli
+  services:
+    - docker:24-dind
+  script:
+    - docker run -d -p ${CONTAINER_PORT}:${CONTAINER_PORT} --name ci-issue-tracker issue-tracker-backend:$CI_COMMIT_SHORT_SHA
+    - sleep 3
+    - wget --no-verbose --tries=1 --spider http://docker:${CONTAINER_PORT}/api/v1/health
+  after_script:
+    - docker stop ci-issue-tracker || true
+    - docker rm ci-issue-tracker || true
+  needs:
+    - build_docker_image
