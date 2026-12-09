@@ -17,6 +17,7 @@ Authorization is enforced in two stages via `requireAuth` (stateful HMAC-bound s
 | Browse Sprint Issues & Details | `GET /api/v1/tasks`, `GET /api/v1/tasks/:id` | Yes | Yes | Yes |
 | Transition Status of Assigned Issue | `PATCH /api/v1/tasks/:id/status` | Assigned issues only | Any issue | Any issue |
 | Create, Edit, Reassign, Delete Issues | `POST/PUT/DELETE /api/v1/tasks` | Denied (`403`) | Yes | Yes |
+| Read & Append Issue Activity Feed | `GET/POST /api/v1/tasks/:id/activity` | Read all / Post own | Yes | Yes |
 | List Team Directory | `GET /api/v1/users` | Denied (`403`) | Yes | Yes |
 | View Specific User Profile | `GET /api/v1/users/:id` | Own profile only | Yes | Yes |
 | Update Profile (`fullName`, `department`, `jobTitle`) | `PUT /api/v1/users/:id` | Own profile only | Non-admin profiles | Any profile |
@@ -24,6 +25,7 @@ Authorization is enforced in two stages via `requireAuth` (stateful HMAC-bound s
 | Modify User Role Permissions | `PATCH /api/v1/users/:id/permissions` | Denied (`403`) | Denied (`403`) | Yes |
 | Delete Accounts & Revoke Sessions | `DELETE /api/v1/users/:id` | Denied (`403`) | Denied (`403`) | Yes |
 | Inspect Security Telemetry Events | `GET /api/v1/security/events` | Denied (`403`) | Denied (`403`) | Yes |
+| Inspect Polyglot Storage Health | `GET /api/v1/system/storage-health` | Denied (`403`) | Denied (`403`) | Yes |
 
 ---
 

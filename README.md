@@ -98,7 +98,10 @@ Base URL: `http://localhost:8080/api/v1`
 | 15 | **Tasks** | `PUT` | `/tasks/:id` | `manager`, `admin` | `200 OK` | `400`, `401`, `403`, `404` |
 | 16 | **Tasks** | `PATCH` | `/tasks/:id/status` | Assignee / `manager` / `admin` | `200 OK` | `400`, `401`, `403`, `404` |
 | 17 | **Tasks** | `DELETE` | `/tasks/:id` | `manager`, `admin` | `204 No Content` | `401`, `403`, `404` |
-| 18 | **Security** | `GET` | `/security/events` | `admin` | `200 OK` | `401`, `403` |
+| 18 | **Activity** | `GET` | `/tasks/:id/activity` | `member`, `manager`, `admin` | `200 OK` | `401`, `404` |
+| 19 | **Activity** | `POST` | `/tasks/:id/activity` | Assignee / `manager` / `admin` | `201 Created` | `400`, `401`, `403`, `404` |
+| 20 | **Security** | `GET` | `/security/events` | `admin` | `200 OK` | `401`, `403` |
+| 21 | **System** | `GET` | `/system/storage-health` | `admin` | `200 OK` | `401`, `403` |
 
 > Full schemas and payload examples are documented in [`API_CONTRACT.md`](./API_CONTRACT.md).
 
@@ -107,10 +110,22 @@ Base URL: `http://localhost:8080/api/v1`
 ## Security & RBAC Governance
 
 - **Role Matrix (`member`, `manager`, `admin`):**
-  - `member`: Self-registration/sign-in/sign-out, read tasks, transition status on assigned tasks only, and update own non-role profile attributes.
+  - `member`: Self-registration/sign-in/sign-out, read tasks, transition status and append activity notes on assigned tasks only, and update own non-role profile attributes.
   - `manager`: Full sprint task CRUD (`POST`, `PUT`, `PATCH`, `DELETE`) and team member lookup/management (excluding admin accounts and role changes).
-  - `admin`: Account provisioning, permission assignments (`PATCH /users/:id/permissions`), account deletion with session revocation, and security telemetry (`/security/events`).
+  - `admin`: Account provisioning, permission assignments (`PATCH /users/:id/permissions`), account deletion with session revocation, storage telemetry (`/system/storage-health`), and security events (`/security/events`).
 - **Threat Review:** Detailed sensitive endpoints classification and five threat/mitigation analyses are maintained in [`docs/SECURITY_REVIEW.md`](./docs/SECURITY_REVIEW.md).
+
+---
+
+## Polyglot Data Architecture
+
+Persistence is segmented across three dedicated storage tiers (defined in [`docker-compose.yml`](./docker-compose.yml) and [`db/migrations/001_init.sql`](./db/migrations/001_init.sql)):
+
+- **Transactional Core (MySQL 8.4 InnoDB):** Stores relational `users`, `tasks`, `task_tags`, and `security_events` with ACID consistency and `FOREIGN KEY` constraints.
+- **Bounded LRU Cache & Sessions (Redis 7):** Serves `GET /api/v1/tasks` via LRU/TTL caching (`X-Cache-Status: HIT | MISS | BYPASS` via `?fresh=true`), active session storage, and IP throttle counters.
+- **Polymorphic Activity & Diagnostics (MongoDB 7):** Stores variable comments and runtime diagnostic snapshots via `/api/v1/tasks/:id/activity`.
+
+> Complete data separation rules, technology selection reasoning, and read/write flow diagram are documented in [`docs/DATA_ARCHITECTURE.md`](./docs/DATA_ARCHITECTURE.md).
 
 ---
 
@@ -156,7 +171,7 @@ docker compose up -d
 ## Git Workflow & Branching
 
 - **`main`**: Production-ready release branch.
-- **Feature Branches:** `feature/issue-tracking-core`, `feature/qa-pipeline-automation`, and `feature/rbac-security-hardening` merged using Conventional Commits.
+- **Feature Branches:** `feature/issue-tracking-core`, `feature/qa-pipeline-automation`, `feature/rbac-security-hardening`, and `feature/polyglot-data-layer` merged using Conventional Commits.
 
 ---
 
