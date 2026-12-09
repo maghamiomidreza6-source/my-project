@@ -2,8 +2,13 @@ const taskService = require('../services/taskService');
 
 exports.getTasks = (req, res, next) => {
   try {
-    const { type, status, priority, assigneeId } = req.query;
-    const tasks = taskService.listTasks({ type, status, priority, assigneeId });
+    const { type, status, priority, assigneeId, fresh } = req.query;
+    const bypassCache = fresh === 'true';
+    const { tasks, cacheStatus } = taskService.listTasksCached(
+      { type, status, priority, assigneeId },
+      bypassCache
+    );
+    res.setHeader('X-Cache-Status', cacheStatus);
     return res.status(200).json({
       success: true,
       count: tasks.length,
@@ -16,7 +21,9 @@ exports.getTasks = (req, res, next) => {
 
 exports.getTaskById = (req, res, next) => {
   try {
-    const task = taskService.getTask(req.params.id);
+    const bypassCache = req.query.fresh === 'true';
+    const { task, cacheStatus } = taskService.getTaskCached(req.params.id, bypassCache);
+    res.setHeader('X-Cache-Status', cacheStatus);
     return res.status(200).json({
       success: true,
       data: task
@@ -70,6 +77,34 @@ exports.deleteTask = (req, res, next) => {
   try {
     taskService.deleteTask(req.params.id, req.authUser, req.ip || 'unknown');
     return res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getTaskActivity = (req, res, next) => {
+  try {
+    const entries = taskService.listTaskActivity(req.params.id);
+    return res.status(200).json({
+      success: true,
+      storageTier: 'mongo-document-store',
+      count: entries.length,
+      data: entries
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.postTaskActivity = (req, res, next) => {
+  try {
+    const entry = taskService.appendTaskActivity(req.params.id, req.body, req.authUser);
+    return res.status(201).json({
+      success: true,
+      storageTier: 'mongo-document-store',
+      message: 'Activity entry recorded',
+      data: entry
+    });
   } catch (err) {
     next(err);
   }

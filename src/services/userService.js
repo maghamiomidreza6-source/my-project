@@ -2,6 +2,7 @@ const repo = require('../repositories/repository');
 const { createHash } = require('../security/passwordHasher');
 const sessionManager = require('../security/sessionManager');
 const eventTracker = require('../security/eventTracker');
+const redisCache = require('../storage/redisCacheAdapter');
 
 const VALID_ROLES = ['member', 'manager', 'admin'];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -161,6 +162,7 @@ class UserService {
 
     sessionManager.revokeUserSessions(id);
     const removed = repo.removeUser(id);
+    redisCache.invalidatePattern('issues:');
 
     if (actor) {
       eventTracker.log({
