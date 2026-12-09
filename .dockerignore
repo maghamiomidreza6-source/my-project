@@ -4,6 +4,7 @@ npm-debug.log
 .gitignore
 .gitlab-ci.yml
 docs
+db
 tests
 coverage
 *.md
