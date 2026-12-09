@@ -67,7 +67,10 @@ Base Endpoint: `http://localhost:8080/api/v1`
 | 15 | **Tasks** | `PUT` | `/tasks/:id` | `manager`, `admin` | Comprehensive task update | `200 OK` | `400`, `401`, `403`, `404` |
 | 16 | **Tasks** | `PATCH` | `/tasks/:id/status` | Assignee / `manager` / `admin` | Lifecycle status progression | `200 OK` | `400`, `401`, `403`, `404` |
 | 17 | **Tasks** | `DELETE` | `/tasks/:id` | `manager`, `admin` | Remove task item | `204 No Content` | `401`, `403`, `404` |
-| 18 | **Security** | `GET` | `/security/events` | `admin` | Inspect security telemetry events | `200 OK` | `401`, `403` |
+| 18 | **Activity** | `GET` | `/tasks/:id/activity` | `member`, `manager`, `admin` | Fetch polymorphic issue comments & diagnostics | `200 OK` | `401`, `404` |
+| 19 | **Activity** | `POST` | `/tasks/:id/activity` | Assignee / `manager` / `admin` | Append polymorphic comment or diagnostic entry | `201 Created` | `400`, `401`, `403`, `404` |
+| 20 | **Security** | `GET` | `/security/events` | `admin` | Inspect security telemetry events | `200 OK` | `401`, `403` |
+| 21 | **System** | `GET` | `/system/storage-health` | `admin` | View MySQL, Redis LRU cache, and MongoDB metrics | `200 OK` | `401`, `403` |
 
 ---
 

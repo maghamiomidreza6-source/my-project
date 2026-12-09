@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   issue-tracker-api:
     build:
@@ -13,3 +11,79 @@ services:
     environment:
       - PORT=8080
       - NODE_ENV=production
+      - REDIS_CACHE_TTL_MS=45000
+      - REDIS_CACHE_MAX_ENTRIES=250
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=issue_tracker
+      - MYSQL_USER=tracker_app
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - REDIS_URL=redis://redis:6379
+      - MONGO_URI=mongodb://mongo:27017/issue_activity
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_started
+    networks:
+      - tracker_backbone
+
+  mysql:
+    image: mysql:8.4
+    container_name: tracker-mysql
+    restart: unless-stopped
+    environment:
+      - MYSQL_DATABASE=issue_tracker
+      - MYSQL_USER=tracker_app
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./db/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tracker_backbone
+
+  redis:
+    image: redis:7-alpine
+    container_name: tracker-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_sessions:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - tracker_backbone
+
+  mongo:
+    image: mongo:7
+    container_name: tracker-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_docs:/data/db
+    networks:
+      - tracker_backbone
+
+volumes:
+  mysql_data:
+  redis_sessions:
+  mongo_docs:
+
+networks:
+  tracker_backbone:
+    driver: bridge

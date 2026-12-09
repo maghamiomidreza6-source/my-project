@@ -12,4 +12,8 @@ router.put('/:id', requireRole('manager', 'admin'), taskController.updateTask);
 router.patch('/:id/status', requireRole('member', 'manager', 'admin'), taskController.updateTaskStatus);
 router.delete('/:id', requireRole('manager', 'admin'), taskController.deleteTask);
 
+// Polymorphic Activity & Diagnostic Feed routes (MongoDB Document tier)
+router.get('/:id/activity', requireRole('member', 'manager', 'admin'), taskController.getTaskActivity);
+router.post('/:id/activity', requireRole('member', 'manager', 'admin'), taskController.postTaskActivity);
+
 module.exports = router;

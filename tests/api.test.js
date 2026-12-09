@@ -10,6 +10,8 @@ const repo = require('../src/repositories/repository');
 const sessionManager = require('../src/security/sessionManager');
 const eventTracker = require('../src/security/eventTracker');
 const authRoutes = require('../src/routes/authRoutes');
+const redisCache = require('../src/storage/redisCacheAdapter');
+const mongoActivityStore = require('../src/storage/mongoActivityStore');
 const { createHash } = require('../src/security/passwordHasher');
 
 let server;
@@ -86,6 +88,8 @@ describe('Issue & Task Tracker API & Security Suite', () => {
     repo.reset();
     sessionManager.clearAll();
     eventTracker.clear();
+    redisCache.reset();
+    mongoActivityStore.reset();
     authRoutes.authThrottle.reset();
 
     const digest = createHash(TEST_SECRET_PASS);
@@ -387,6 +391,77 @@ describe('Issue & Task Tracker API & Security Suite', () => {
 
       const missing = await executeRequest('/api/v1/unknown-route', { token: adminToken });
       assert.equal(missing.status, 404);
+    });
+  });
+
+  describe('Polyglot Storage, LRU Caching & Polymorphic Activity', () => {
+    test('GET /api/v1/tasks returns X-Cache-Status MISS, HIT, BYPASS and invalidates on write', async () => {
+      const miss = await executeRequest('/api/v1/tasks', { token: memberToken });
+      assert.equal(miss.status, 200);
+      assert.equal(miss.headers['x-cache-status'], 'MISS');
+
+      const hit = await executeRequest('/api/v1/tasks', { token: memberToken });
+      assert.equal(hit.status, 200);
+      assert.equal(hit.headers['x-cache-status'], 'HIT');
+
+      const bypass = await executeRequest('/api/v1/tasks?fresh=true', { token: memberToken });
+      assert.equal(bypass.status, 200);
+      assert.equal(bypass.headers['x-cache-status'], 'BYPASS');
+
+      const singleMiss = await executeRequest('/api/v1/tasks/TSK-103', { token: memberToken });
+      assert.equal(singleMiss.headers['x-cache-status'], 'MISS');
+      const singleHit = await executeRequest('/api/v1/tasks/TSK-103', { token: memberToken });
+      assert.equal(singleHit.headers['x-cache-status'], 'HIT');
+
+      // Mutating status invalidates cache
+      await executeRequest('/api/v1/tasks/TSK-103/status', {
+        method: 'PATCH',
+        token: memberToken,
+        body: { status: 'IN_REVIEW' }
+      });
+      const afterMutation = await executeRequest('/api/v1/tasks', { token: memberToken });
+      assert.equal(afterMutation.headers['x-cache-status'], 'MISS');
+    });
+
+    test('GET and POST /api/v1/tasks/:id/activity enforce RBAC ownership on Mongo document feed', async () => {
+      const readFeed = await executeRequest('/api/v1/tasks/TSK-103/activity', { token: memberToken });
+      assert.equal(readFeed.status, 200);
+      assert.equal(readFeed.body.storageTier, 'mongo-document-store');
+
+      // Member owns TSK-103
+      const ownPost = await executeRequest('/api/v1/tasks/TSK-103/activity', {
+        method: 'POST',
+        token: memberToken,
+        body: {
+          entryType: 'DIAGNOSTIC',
+          message: 'Completed integration check locally.',
+          diagnostics: { nodeVersion: process.version }
+        }
+      });
+      assert.equal(ownPost.status, 201);
+      assert.equal(ownPost.body.data.diagnostics.nodeVersion, process.version);
+
+      // Member does not own TSK-101 -> 403
+      const peerPost = await executeRequest('/api/v1/tasks/TSK-101/activity', {
+        method: 'POST',
+        token: memberToken,
+        body: { message: 'Should be blocked' }
+      });
+      assert.equal(peerPost.status, 403);
+    });
+
+    test('GET /api/v1/system/storage-health exposes MySQL, Redis, and Mongo metrics to Admin only', async () => {
+      const memberRes = await executeRequest('/api/v1/system/storage-health', { token: memberToken });
+      assert.equal(memberRes.status, 403);
+
+      const managerRes = await executeRequest('/api/v1/system/storage-health', { token: managerToken });
+      assert.equal(managerRes.status, 403);
+
+      const adminRes = await executeRequest('/api/v1/system/storage-health', { token: adminToken });
+      assert.equal(adminRes.status, 200);
+      assert.equal(adminRes.body.data.mysqlRelationalTier.engineTarget, 'MySQL 8.4 (InnoDB)');
+      assert.equal(adminRes.body.data.redisCacheTier.engineTarget, 'Redis 7 (LRU/TTL Cache + Sessions)');
+      assert.equal(adminRes.body.data.mongoDocumentTier.engineTarget, 'MongoDB 7 (Polymorphic Issue Activity)');
     });
   });
 });

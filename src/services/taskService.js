@@ -1,13 +1,37 @@
 const repo = require('../repositories/repository');
 const eventTracker = require('../security/eventTracker');
+const redisCache = require('../storage/redisCacheAdapter');
+const mongoActivityStore = require('../storage/mongoActivityStore');
 
 const VALID_TYPES = ['BUG', 'FEATURE', 'TASK', 'DOCS'];
 const VALID_STATUSES = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
 const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
+function makeListKey(filters = {}) {
+  const { type = '', status = '', priority = '', assigneeId = '' } = filters;
+  return `issues:list:t=${type}|s=${status}|p=${priority}|a=${assigneeId}`;
+}
+
 class TaskService {
-  listTasks(filters) {
+  listTasks(filters = {}) {
     return repo.getAllTasks(filters);
+  }
+
+  listTasksCached(filters = {}, bypassCache = false) {
+    if (bypassCache) {
+      redisCache.recordBypass();
+      return { tasks: repo.getAllTasks(filters), cacheStatus: 'BYPASS' };
+    }
+
+    const key = makeListKey(filters);
+    const cached = redisCache.get(key);
+    if (cached) {
+      return { tasks: cached, cacheStatus: 'HIT' };
+    }
+
+    const tasks = repo.getAllTasks(filters);
+    redisCache.set(key, tasks);
+    return { tasks, cacheStatus: 'MISS' };
   }
 
   getTask(id) {
@@ -18,6 +42,23 @@ class TaskService {
       throw err;
     }
     return task;
+  }
+
+  getTaskCached(id, bypassCache = false) {
+    if (bypassCache) {
+      redisCache.recordBypass();
+      return { task: this.getTask(id), cacheStatus: 'BYPASS' };
+    }
+
+    const key = `issues:item:${id}`;
+    const cached = redisCache.get(key);
+    if (cached) {
+      return { task: cached, cacheStatus: 'HIT' };
+    }
+
+    const task = this.getTask(id);
+    redisCache.set(key, task);
+    return { task, cacheStatus: 'MISS' };
   }
 
   createTask(payload) {
@@ -56,7 +97,7 @@ class TaskService {
       }
     }
 
-    return repo.insertTask({
+    const created = repo.insertTask({
       title: title.trim(),
       description,
       type: type || 'TASK',
@@ -66,6 +107,9 @@ class TaskService {
       estimatedHours: Number(estimatedHours) || 0,
       tags: tags || []
     });
+
+    redisCache.invalidatePattern('issues:');
+    return created;
   }
 
   updateTask(id, payload) {
@@ -98,7 +142,9 @@ class TaskService {
       }
     }
 
-    return repo.updateTask(id, payload);
+    const updated = repo.updateTask(id, payload);
+    redisCache.invalidatePattern('issues:');
+    return updated;
   }
 
   updateStatus(id, newStatus, actor = null, sourceIp = 'unknown') {
@@ -125,12 +171,16 @@ class TaskService {
       throw err;
     }
 
-    return repo.updateTask(id, { status: newStatus });
+    const updated = repo.updateTask(id, { status: newStatus });
+    redisCache.invalidatePattern('issues:');
+    return updated;
   }
 
   deleteTask(id, actor = null, sourceIp = 'unknown') {
     this.getTask(id);
     const removed = repo.removeTask(id);
+    mongoActivityStore.deleteTaskActivity(id);
+    redisCache.invalidatePattern('issues:');
 
     if (actor) {
       eventTracker.log({
@@ -144,6 +194,28 @@ class TaskService {
     }
 
     return removed;
+  }
+
+  listTaskActivity(id) {
+    this.getTask(id);
+    return mongoActivityStore.listActivity(id);
+  }
+
+  appendTaskActivity(id, payload, actor) {
+    const task = this.getTask(id);
+
+    if (actor && actor.role === 'member' && task.assigneeId !== actor.id) {
+      const err = new Error('Members can only append activity notes to issues assigned to them');
+      err.status = 403;
+      throw err;
+    }
+
+    return mongoActivityStore.appendActivity(id, {
+      entryType: payload.entryType || 'COMMENT',
+      authorId: actor.id,
+      message: payload.message,
+      diagnostics: payload.diagnostics
+    });
   }
 }
 
