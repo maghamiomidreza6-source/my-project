@@ -71,6 +71,10 @@ Base Endpoint: `http://localhost:8080/api/v1`
 | 19 | **Activity** | `POST` | `/tasks/:id/activity` | Assignee / `manager` / `admin` | Append polymorphic comment or diagnostic entry | `201 Created` | `400`, `401`, `403`, `404` |
 | 20 | **Security** | `GET` | `/security/events` | `admin` | Inspect security telemetry events | `200 OK` | `401`, `403` |
 | 21 | **System** | `GET` | `/system/storage-health` | `admin` | View MySQL, Redis LRU cache, and MongoDB metrics | `200 OK` | `401`, `403` |
+| 22 | **AI** | `POST` | `/ai/triage` | `member`, `manager`, `admin` (Throttled) | Classify raw issue report (PII-scrubbed) | `200 OK` | `400`, `401`, `429`, `502` |
+| 23 | **AI** | `POST` | `/ai/summarize/:taskId` | `member`, `manager`, `admin` (Throttled) | Summarize issue & MongoDB activity thread | `200 OK` | `401`, `404`, `429`, `502` |
+| 24 | **AI** | `POST` | `/ai/triage/:triageId/review` | `manager`, `admin` | Human-in-the-Loop accept/modify/dismiss gate | `200 OK` | `400`, `401`, `403`, `404` |
+| 25 | **AI** | `GET` | `/ai/proposals` | `manager`, `admin` | Inspect AI triage proposals & review status | `200 OK` | `401`, `403` |
 
 ---
 

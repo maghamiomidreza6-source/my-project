@@ -26,6 +26,9 @@ Authorization is enforced in two stages via `requireAuth` (stateful HMAC-bound s
 | Delete Accounts & Revoke Sessions | `DELETE /api/v1/users/:id` | Denied (`403`) | Denied (`403`) | Yes |
 | Inspect Security Telemetry Events | `GET /api/v1/security/events` | Denied (`403`) | Denied (`403`) | Yes |
 | Inspect Polyglot Storage Health | `GET /api/v1/system/storage-health` | Denied (`403`) | Denied (`403`) | Yes |
+| Run AI Issue Triage & Thread Summary | `POST /api/v1/ai/triage`, `/ai/summarize/:taskId` | Yes | Yes | Yes |
+| Review & Commit AI Triage Proposals | `POST /api/v1/ai/triage/:triageId/review` | Denied (`403`) | Yes | Yes |
+| Audit AI Proposals | `GET /api/v1/ai/proposals` | Denied (`403`) | Yes | Yes |
 
 ---
 

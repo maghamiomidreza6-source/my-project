@@ -12,6 +12,8 @@ const eventTracker = require('../src/security/eventTracker');
 const authRoutes = require('../src/routes/authRoutes');
 const redisCache = require('../src/storage/redisCacheAdapter');
 const mongoActivityStore = require('../src/storage/mongoActivityStore');
+const aiRoutes = require('../src/routes/aiRoutes');
+const llmClient = require('../src/ai/llmClient');
 const { createHash } = require('../src/security/passwordHasher');
 
 let server;
@@ -90,6 +92,8 @@ describe('Issue & Task Tracker API & Security Suite', () => {
     eventTracker.clear();
     redisCache.reset();
     mongoActivityStore.reset();
+    llmClient.reset();
+    aiRoutes.aiThrottle.reset();
     authRoutes.authThrottle.reset();
 
     const digest = createHash(TEST_SECRET_PASS);
@@ -462,6 +466,127 @@ describe('Issue & Task Tracker API & Security Suite', () => {
       assert.equal(adminRes.body.data.mysqlRelationalTier.engineTarget, 'MySQL 8.4 (InnoDB)');
       assert.equal(adminRes.body.data.redisCacheTier.engineTarget, 'Redis 7 (LRU/TTL Cache + Sessions)');
       assert.equal(adminRes.body.data.mongoDocumentTier.engineTarget, 'MongoDB 7 (Polymorphic Issue Activity)');
+    });
+  });
+
+  describe('AI Issue Triage, Thread Summarizer, Human Review & Workbench UI', () => {
+    test('GET / serves static Workbench Front-End with self CSP and no exposed secrets', async () => {
+      const res = await executeRequest('/');
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['content-security-policy'], "default-src 'self'");
+      assert.equal(typeof res.body, 'string');
+      assert.ok(res.body.includes('Issue Tracker &amp; AI Triage Workbench'));
+      assert.equal(res.body.includes('LLM_API_KEY'), false);
+    });
+
+    test('POST /api/v1/ai/triage scrubs PII and awaits human review before creating issues', async () => {
+      const beforeList = await executeRequest('/api/v1/tasks', { token: memberToken });
+      const initialCount = beforeList.body.count;
+
+      const triage = await executeRequest('/api/v1/ai/triage', {
+        method: 'POST',
+        token: memberToken,
+        body: {
+          rawReport: 'Critical production crash at 10.1.2.3 reported by ops@company.internal with sk-abc1234567890xyz'
+        }
+      });
+
+      assert.equal(triage.status, 200);
+      assert.equal(triage.body.data.classification.type, 'BUG');
+      assert.equal(triage.body.data.classification.priority, 'CRITICAL');
+      assert.equal(triage.body.data.requiresHumanReview, true);
+      assert.equal(triage.body.data.reviewState, 'AWAITING_HUMAN_APPROVAL');
+      assert.equal(triage.body.data.privacyReport.maskedCount, 3);
+      assert.equal(triage.body.data.privacyReport.scrubbedPreview.includes('10.1.2.3'), false);
+
+      // Confirm no issue was created prior to human approval
+      const afterList = await executeRequest('/api/v1/tasks', { token: memberToken });
+      assert.equal(afterList.body.count, initialCount);
+    });
+
+    test('POST /api/v1/ai/triage/:triageId/review enforces Manager/Admin RBAC and supports ACCEPT/MODIFY/DISMISS', async () => {
+      const triage = await executeRequest('/api/v1/ai/triage', {
+        method: 'POST',
+        token: managerToken,
+        body: { rawReport: 'Implement Redis cache latency histogram metric' }
+      });
+      const triageId = triage.body.data.triageId;
+
+      // Member cannot commit triage proposals
+      const memberReview = await executeRequest(`/api/v1/ai/triage/${triageId}/review`, {
+        method: 'POST',
+        token: memberToken,
+        body: { action: 'ACCEPT' }
+      });
+      assert.equal(memberReview.status, 403);
+
+      // Manager modifies priority and accepts to create a real issue
+      const acceptRes = await executeRequest(`/api/v1/ai/triage/${triageId}/review`, {
+        method: 'POST',
+        token: managerToken,
+        body: { action: 'MODIFY_AND_ACCEPT', overrides: { priority: 'HIGH' } }
+      });
+      assert.equal(acceptRes.status, 200);
+      assert.equal(acceptRes.body.data.task.priority, 'HIGH');
+      assert.equal(acceptRes.body.data.proposal.reviewState, 'MODIFIED_AND_ACCEPTED');
+
+      // Dismissing a second proposal leaves issue count unchanged
+      const triage2 = await executeRequest('/api/v1/ai/triage', {
+        method: 'POST',
+        token: managerToken,
+        body: { rawReport: 'Minor spacing typo in docs' }
+      });
+      const dismissRes = await executeRequest(`/api/v1/ai/triage/${triage2.body.data.triageId}/review`, {
+        method: 'POST',
+        token: managerToken,
+        body: { action: 'DISMISS' }
+      });
+      assert.equal(dismissRes.status, 200);
+      assert.equal(dismissRes.body.data.proposal.reviewState, 'DISMISSED');
+    });
+
+    test('POST /api/v1/ai/summarize/:taskId summarizes issue + MongoDB activity and scrubs PII', async () => {
+      await executeRequest('/api/v1/tasks/TSK-103/activity', {
+        method: 'POST',
+        token: memberToken,
+        body: {
+          entryType: 'DIAGNOSTIC',
+          message: 'Timeout spike seen on 172.16.0.10 while testing email alert@company.internal'
+        }
+      });
+
+      const sumRes = await executeRequest('/api/v1/ai/summarize/TSK-103', {
+        method: 'POST',
+        token: memberToken
+      });
+      assert.equal(sumRes.status, 200);
+      assert.equal(sumRes.body.data.blockerDetected, true);
+      assert.ok(sumRes.body.data.privacyReport.maskedCount >= 2);
+      assert.ok(Array.isArray(sumRes.body.data.keyPoints));
+    });
+
+    test('POST /api/v1/ai/triage enforces throttle (429) and GET /api/v1/ai/proposals requires Manager/Admin', async () => {
+      const memProp = await executeRequest('/api/v1/ai/proposals', { token: memberToken });
+      assert.equal(memProp.status, 403);
+
+      const mgrProp = await executeRequest('/api/v1/ai/proposals', { token: managerToken });
+      assert.equal(mgrProp.status, 200);
+
+      for (let i = 0; i < 12; i++) {
+        const ok = await executeRequest('/api/v1/ai/triage', {
+          method: 'POST',
+          token: adminToken,
+          body: { rawReport: `Throttle test report ${i}` }
+        });
+        assert.equal(ok.status, 200);
+      }
+
+      const throttled = await executeRequest('/api/v1/ai/triage', {
+        method: 'POST',
+        token: adminToken,
+        body: { rawReport: 'Blocked 13th call' }
+      });
+      assert.equal(throttled.status, 429);
     });
   });
 });
