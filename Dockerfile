@@ -14,8 +14,9 @@ COPY package*.json ./
 # Install only production dependencies
 RUN npm ci --omit=dev
 
-# Copy application source
+# Copy application source and workbench UI
 COPY src/ ./src/
+COPY public/ ./public/
 
 # Environment settings
 ENV NODE_ENV=production

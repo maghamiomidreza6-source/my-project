@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Issue Tracker &amp; AI Triage Workbench</title>
+  <link rel="stylesheet" href="/theme.css" />
+</head>
+<body>
+  <nav class="navbar">
+    <div>
+      <strong>Issue Tracker &amp; AI Triage Workbench</strong>
+      <div class="sub">3-Tier Layered Service &bull; MySQL / Redis / MongoDB &bull; Guarded AI Triage</div>
+    </div>
+    <div id="userBadge" class="badge">Guest Session</div>
+  </nav>
+
+  <div class="container">
+    <section class="panel">
+      <h2>Session Access</h2>
+      <p class="note">Sign up or sign in using revocable session tokens. LLM credentials never leave the server.</p>
+      <form id="signinForm" class="form-grid">
+        <input id="uUsername" type="text" placeholder="Username (e.g. dev_one)" required />
+        <input id="uFullName" type="text" placeholder="Full Name (for signup)" />
+        <input id="uEmail" type="email" placeholder="Email (for signup)" />
+        <input id="uPassword" type="password" placeholder="Password (8+ chars, letters & numbers)" required />
+        <div class="actions">
+          <button type="button" id="btnSignup" class="btn-outline">Sign Up</button>
+          <button type="submit" class="btn-solid">Sign In</button>
+          <button type="button" id="btnSignout" class="btn-warn">Sign Out</button>
+        </div>
+      </form>
+      <div id="authStatus" class="status-text"></div>
+    </section>
+
+    <section class="panel">
+      <h2>AI Incident Triage &amp; Thread Summarizer</h2>
+      <p class="note">PII and secrets are scrubbed before inference. Output is schema-checked and held for human approval.</p>
+      <form id="triageForm" class="form-grid">
+        <textarea id="rawReportInput" rows="3" placeholder="Paste raw bug report or feature request (emails/IPs/tokens masked automatically)..." required></textarea>
+        <button type="submit" class="btn-accent">Run AI Triage Classification</button>
+      </form>
+
+      <div id="triagePreview" class="proposal-card hidden">
+        <div class="proposal-head">
+          <strong>Awaiting Human Approval</strong>
+          <span id="triageMaskBadge" class="badge"></span>
+        </div>
+        <p class="line">Type: <strong id="pType"></strong> | Priority: <strong id="pPriority"></strong> | Est. Hours: <strong id="pHours"></strong></p>
+        <p class="line">Summary: <span id="pSummary"></span></p>
+        <p class="line">Tags: <code id="pTags"></code></p>
+        <p class="line">Scrubbed Input: <code id="pScrubbed"></code></p>
+        <div class="actions">
+          <select id="overridePrioritySelect">
+            <option value="">Keep AI Priority</option>
+            <option value="CRITICAL">Override: CRITICAL</option>
+            <option value="HIGH">Override: HIGH</option>
+            <option value="MEDIUM">Override: MEDIUM</option>
+            <option value="LOW">Override: LOW</option>
+          </select>
+          <button type="button" id="btnAcceptTriage" class="btn-solid">Accept &amp; Create Issue</button>
+          <button type="button" id="btnDismissTriage" class="btn-warn">Dismiss</button>
+        </div>
+      </div>
+
+      <div id="summaryResult" class="summary-card hidden">
+        <strong>AI Thread Summary</strong>
+        <p class="line" id="sumHeadline"></p>
+        <ul id="sumPoints"></ul>
+        <p class="line">Next Step: <em id="sumNextStep"></em></p>
+      </div>
+      <div id="aiFeedback" class="status-text"></div>
+    </section>
+
+    <section class="panel full-width">
+      <div class="panel-header">
+        <h2>Sprint Issue Board</h2>
+        <div class="actions">
+          <span id="cacheStatusPill" class="badge">Cache: -</span>
+          <button type="button" id="btnReloadIssues" class="btn-outline">Load Issues</button>
+        </div>
+      </div>
+      <div id="issueTable" class="issue-grid"></div>
+    </section>
+  </div>
+
+  <script src="/client.js"></script>
+</body>
+</html>
