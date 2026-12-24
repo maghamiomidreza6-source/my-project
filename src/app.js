@@ -1,3 +1,4 @@
+const path = require('node:path');
 const express = require('express');
 const { securityHeadersGuard, payloadSanitizer } = require('./middlewares/inputGuard');
 const authRoutes = require('./routes/authRoutes');
@@ -5,6 +6,7 @@ const userRoutes = require('./routes/userRoutes');
 const taskRoutes = require('./routes/taskRoutes');
 const securityRoutes = require('./routes/securityRoutes');
 const systemRoutes = require('./routes/systemRoutes');
+const aiRoutes = require('./routes/aiRoutes');
 
 const app = express();
 
@@ -26,6 +28,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// Serve static Workbench Front-End (zero backend secrets exposed)
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
 // Public Health & Liveness Probe
 app.get('/api/v1/health', (req, res) => {
   return res.status(200).json({
@@ -43,6 +48,7 @@ app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/tasks', taskRoutes);
 app.use('/api/v1/security', securityRoutes);
 app.use('/api/v1/system', systemRoutes);
+app.use('/api/v1/ai', aiRoutes);
 
 // Catch-all 404 handler
 app.use((req, res) => {

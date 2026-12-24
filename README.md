@@ -102,6 +102,10 @@ Base URL: `http://localhost:8080/api/v1`
 | 19 | **Activity** | `POST` | `/tasks/:id/activity` | Assignee / `manager` / `admin` | `201 Created` | `400`, `401`, `403`, `404` |
 | 20 | **Security** | `GET` | `/security/events` | `admin` | `200 OK` | `401`, `403` |
 | 21 | **System** | `GET` | `/system/storage-health` | `admin` | `200 OK` | `401`, `403` |
+| 22 | **AI** | `POST` | `/ai/triage` | `member`, `manager`, `admin` | `200 OK` | `400`, `401`, `429`, `502` |
+| 23 | **AI** | `POST` | `/ai/summarize/:taskId` | `member`, `manager`, `admin` | `200 OK` | `401`, `404`, `429`, `502` |
+| 24 | **AI** | `POST` | `/ai/triage/:triageId/review` | `manager`, `admin` | `200 OK` | `400`, `401`, `403`, `404` |
+| 25 | **AI** | `GET` | `/ai/proposals` | `manager`, `admin` | `200 OK` | `401`, `403` |
 
 > Full schemas and payload examples are documented in [`API_CONTRACT.md`](./API_CONTRACT.md).
 
@@ -134,6 +138,20 @@ Persistence is segmented across three dedicated storage tiers (defined in [`dock
 - **CI Pipeline (`.gitlab-ci.yml`):** Multi-stage workflow (`prepare` -> `test` -> `security_audit` -> `docker_package` -> `container_verify`).
 - **Test Gate:** Configured with `allow_failure: false` — any failing unit, integration, or security check halts the pipeline and prevents Docker image packaging.
 - **Test Blueprint:** Six structured QA test scenarios (`QA-101`–`QA-106`), Mermaid pipeline flow, and Docker linkage are documented in [`docs/QA_AND_DEVOPS.md`](./docs/QA_AND_DEVOPS.md).
+
+---
+
+## AI Triage, Summarizer & Workbench UI
+
+The platform provides guarded LLM triage and thread summarization backed by an interactive web console (`public/`):
+
+- **Server-Side LLM Client (`src/ai/llmClient.js`):** Keeps `LLM_API_KEY` exclusively on the server (never leaked to Front-End scripts) with an automatic offline deterministic engine fallback.
+- **PII Scrubber (`src/ai/piiScrubber.js`):** Masks API keys, JWTs/session tokens, secret assignments, emails, IPv4 addresses, and phone numbers prior to outbound inference.
+- **Strict Response Validator (`src/ai/responseValidator.js`):** Enforces exact enum, array, and integer bounds (`HTTP 502` on format errors).
+- **Human-in-the-Loop Gate:** Proposals wait in `AWAITING_HUMAN_APPROVAL` until a `manager` or `admin` explicitly accepts, modifies, or dismisses them via `/api/v1/ai/triage/:triageId/review`.
+- **Interactive Workbench & Demo Script:** Browse `http://localhost:8080/` or run `npm run demo` to execute the end-to-end showcase.
+
+> Detailed AI prompt templates, validation schemas, risk mitigations, and full architecture brief are documented in [`docs/AI_FEATURE_DESIGN.md`](./docs/AI_FEATURE_DESIGN.md) and [`docs/ARCHITECTURE_PRESENTATION.md`](./docs/ARCHITECTURE_PRESENTATION.md).
 
 ---
 
@@ -171,7 +189,7 @@ docker compose up -d
 ## Git Workflow & Branching
 
 - **`main`**: Production-ready release branch.
-- **Feature Branches:** `feature/issue-tracking-core`, `feature/qa-pipeline-automation`, `feature/rbac-security-hardening`, and `feature/polyglot-data-layer` merged using Conventional Commits.
+- **Feature Branches:** `feature/issue-tracking-core`, `feature/qa-pipeline-automation`, `feature/rbac-security-hardening`, `feature/polyglot-data-layer`, and `feature/ai-triage-and-summarizer` merged using Conventional Commits.
 
 ---
 
@@ -189,6 +207,9 @@ npm test
 
 # Run tests with code coverage report
 npm run test:coverage
+
+# Run automated end-to-end AI triage & summarizer demo
+npm run demo
 
 # Launch in development mode
 npm run dev
