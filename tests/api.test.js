@@ -74,17 +74,17 @@ async function signinAs(identifier, password) {
 }
 
 describe('Issue & Task Tracker API & Security Suite', () => {
-  before((_, done) => {
+  before(() => new Promise((resolve) => {
     server = app.listen(0, () => {
       const port = server.address().port;
       hostAddress = `http://127.0.0.1:${port}`;
-      done();
+      resolve();
     });
-  });
+  }));
 
-  after((_, done) => {
-    server.close(done);
-  });
+  after(() => new Promise((resolve) => {
+    server.close(resolve);
+  }));
 
   beforeEach(async () => {
     repo.reset();
